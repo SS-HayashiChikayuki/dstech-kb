@@ -336,6 +336,7 @@ async function initializeSampleData() {
 
 function setupEventListeners() {
   document.getElementById('btn-nav-list').addEventListener('click', () => {
+    listView = 'published';
     showPage('list');
     renderKnowledgeList();
   });
@@ -407,6 +408,10 @@ function setupEventListeners() {
     e.stopPropagation();
     saveKnowledge('published');
   });
+
+  document.getElementById('list-tab-published').addEventListener('click', () => setListView('published'));
+  document.getElementById('list-tab-drafts').addEventListener('click', () => setListView('drafts'));
+  document.getElementById('detail-draft-edit-btn').addEventListener('click', () => editKnowledge());
 
   document.getElementById('save-draft-btn').addEventListener('click', (e) => {
     e.preventDefault();
@@ -838,7 +843,177 @@ function getFilteredKnowledgeItems() {
   return filtered;
 }
 
+// 記事一覧の表示モード: 'published'（公開中の記事） / 'drafts'（下書き）
+let listView = 'published';
+
+function setListView(view) {
+  listView = view === 'drafts' ? 'drafts' : 'published';
+  renderKnowledgeList();
+}
+
 function renderKnowledgeList() {
+  renderPublishedList();
+  renderDraftList();
+  applyListView();
+}
+
+function applyListView() {
+  const isDrafts = listView === 'drafts';
+  const tabs = { published: document.getElementById('list-tab-published'), drafts: document.getElementById('list-tab-drafts') };
+  Object.entries(tabs).forEach(([key, tab]) => {
+    if (!tab) return;
+    const active = (key === 'drafts') === isDrafts;
+    tab.setAttribute('aria-selected', String(active));
+    tab.classList.toggle('border-blue-600', active);
+    tab.classList.toggle('text-blue-700', active);
+    tab.classList.toggle('border-transparent', !active);
+    tab.classList.toggle('text-gray-600', !active);
+  });
+
+  ['list-filters', 'list-toolbar'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', isDrafts);
+  });
+  if (isDrafts) {
+    document.getElementById('knowledge-list').classList.add('hidden');
+    document.getElementById('empty-state').classList.add('hidden');
+  }
+  document.getElementById('draft-list-section').classList.toggle('hidden', !isDrafts);
+}
+
+// 自分の下書き一覧
+//  - 'new'  : 一度も公開していない下書き記事（status === 'draft'）
+//  - 'edit' : 公開中の記事に対する編集中の下書き（item.draft に保持）
+function getMyDrafts() {
+  if (!currentUser) return [];
+  const uid = String(currentUser.id);
+  return knowledgeItems
+    .map(item => {
+      if (item.status === 'draft' && String(item.authorId) === uid) {
+        return { item, kind: 'new', data: item, savedAt: item.updatedAt || item.createdAt };
+      }
+      if (item.status === 'published' && item.draft && String(item.draft.savedById) === uid) {
+        return { item, kind: 'edit', data: item.draft, savedAt: item.draft.savedAt };
+      }
+      return null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => new Date(b.savedAt) - new Date(a.savedAt));
+}
+
+function renderDraftList() {
+  const drafts = getMyDrafts();
+  const badge = document.getElementById('draft-count-badge');
+  if (badge) {
+    badge.textContent = drafts.length;
+    badge.classList.toggle('bg-amber-200', drafts.length > 0);
+    badge.classList.toggle('text-amber-900', drafts.length > 0);
+    badge.classList.toggle('bg-gray-200', drafts.length === 0);
+    badge.classList.toggle('text-gray-700', drafts.length === 0);
+  }
+
+  const listEl = document.getElementById('draft-list');
+  const emptyEl = document.getElementById('draft-empty-state');
+  const tbody = document.getElementById('draft-list-body');
+  if (!listEl || !tbody) return;
+
+  listEl.classList.toggle('hidden', drafts.length === 0);
+  emptyEl.classList.toggle('hidden', drafts.length > 0);
+  tbody.innerHTML = '';
+
+  drafts.forEach(({ item, kind, data, savedAt }) => {
+    const row = document.createElement('tr');
+    row.className = 'hover:bg-gray-50 cursor-pointer transition focus:outline-none focus-visible:bg-blue-50';
+    row.tabIndex = 0;
+    row.setAttribute('aria-label', `${data.title || '(無題)'} の編集を再開`);
+
+    const titleCell = document.createElement('td');
+    titleCell.className = 'px-4 py-3 font-semibold text-gray-900';
+    titleCell.textContent = data.title || '(無題)';
+    row.appendChild(titleCell);
+
+    const categoryCell = document.createElement('td');
+    categoryCell.className = 'px-4 py-3 whitespace-nowrap';
+    if (data.category) {
+      const categoryBadge = document.createElement('span');
+      categoryBadge.className = 'px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap';
+      categoryBadge.textContent = data.category;
+      applyCategoryColor(categoryBadge, data.category);
+      categoryCell.appendChild(categoryBadge);
+    }
+    row.appendChild(categoryCell);
+
+    const stateCell = document.createElement('td');
+    stateCell.className = 'px-4 py-3 whitespace-nowrap';
+    const stateBadge = document.createElement('span');
+    stateBadge.className = kind === 'new'
+      ? 'px-2 py-1 rounded text-xs font-medium bg-gray-100 text-gray-700 border border-gray-300'
+      : 'px-2 py-1 rounded text-xs font-medium bg-amber-50 text-amber-900 border border-amber-300';
+    stateBadge.textContent = kind === 'new' ? '未公開' : '公開中・下書きあり';
+    stateCell.appendChild(stateBadge);
+    row.appendChild(stateCell);
+
+    const dateCell = document.createElement('td');
+    dateCell.className = 'px-4 py-3 text-gray-600 whitespace-nowrap';
+    dateCell.textContent = savedAt ? formatDateTime(savedAt) : '';
+    row.appendChild(dateCell);
+
+    const actionCell = document.createElement('td');
+    actionCell.className = 'px-4 py-3 whitespace-nowrap';
+    const resumeBtn = document.createElement('button');
+    resumeBtn.type = 'button';
+    resumeBtn.className = 'px-3 py-1 text-xs font-medium rounded bg-blue-600 text-white hover:bg-blue-700 transition mr-2';
+    resumeBtn.textContent = '編集を再開';
+    resumeBtn.addEventListener('click', (e) => { e.stopPropagation(); resumeDraft(item.id); });
+    const discardBtn = document.createElement('button');
+    discardBtn.type = 'button';
+    discardBtn.className = 'px-3 py-1 text-xs font-medium rounded border border-red-300 text-red-600 hover:bg-red-50 transition';
+    discardBtn.textContent = kind === 'new' ? '削除' : '下書きを破棄';
+    discardBtn.addEventListener('click', (e) => { e.stopPropagation(); discardDraft(item.id); });
+    actionCell.appendChild(resumeBtn);
+    actionCell.appendChild(discardBtn);
+    row.appendChild(actionCell);
+
+    row.addEventListener('click', () => resumeDraft(item.id));
+    row.addEventListener('keydown', (e) => { if (e.key === 'Enter') resumeDraft(item.id); });
+
+    tbody.appendChild(row);
+  });
+}
+
+function resumeDraft(id) {
+  currentKnowledgeId = id;
+  editKnowledge();
+}
+
+async function discardDraft(id) {
+  const item = knowledgeItems.find(i => i.id === id);
+  if (!item) return;
+
+  try {
+    if (item.status === 'draft') {
+      const ok = await showConfirmDialog('下書きを削除しますか？', 'この記事は一度も公開されていないため、記事ごと削除されます。この操作は取り消せません。');
+      if (!ok) return;
+      await domo.delete(`/domo/datastores/v1/collections/${COLLECTIONS.KNOWLEDGE}/documents/${id}`);
+      knowledgeItems = knowledgeItems.filter(i => i.id !== id);
+      showToast('下書きを削除しました', 'success');
+    } else if (item.draft) {
+      const ok = await showConfirmDialog('下書きを破棄しますか？', '公開中の記事はそのまま残ります。下書きの変更内容は元に戻せません。');
+      if (!ok) return;
+      const { id: _id, draft: _draft, ...rest } = item;
+      await domo.put(`/domo/datastores/v1/collections/${COLLECTIONS.KNOWLEDGE}/documents/${id}`, { content: rest });
+      const index = knowledgeItems.findIndex(i => i.id === id);
+      if (index !== -1) knowledgeItems[index] = { id, ...rest };
+      showToast('下書きを破棄しました', 'success');
+    }
+    renderKnowledgeList();
+  } catch (error) {
+    console.error('Failed to discard draft:', error);
+    showToast('下書きの破棄に失敗しました: ' + (error.message || '不明なエラー'), 'error');
+  }
+}
+
+function renderPublishedList() {
   const filtered = getFilteredKnowledgeItems();
 
   const listEl = document.getElementById('knowledge-list');
@@ -1154,7 +1329,22 @@ async function viewKnowledgeDetail(id) {
   }
 
   document.getElementById('detail-title').textContent = item.title;
-  
+
+  // 未公開の下書きがある場合の案内（編集権限があるユーザーのみ）
+  const draftBanner = document.getElementById('detail-draft-banner');
+  if (draftBanner) {
+    const canEdit = getPermissionLevel(item) !== PERMISSION_LEVELS.READ;
+    if (item.draft && canEdit) {
+      const by = item.draft.savedBy ? `${item.draft.savedBy} さん、` : '';
+      const at = item.draft.savedAt ? formatDateTime(item.draft.savedAt) : '';
+      document.getElementById('detail-draft-banner-text').textContent =
+        `この記事には未公開の下書きがあります（${by}${at} 保存）。表示中の内容は公開中の版です。`;
+      draftBanner.classList.remove('hidden');
+    } else {
+      draftBanner.classList.add('hidden');
+    }
+  }
+
   const categoryBadge = document.getElementById('detail-category');
   categoryBadge.textContent = item.category;
   categoryBadge.className = 'px-3 py-1 rounded-full text-xs font-medium';
@@ -1537,19 +1727,26 @@ function editKnowledge() {
 
   isEditMode = true;
   editingItemId = currentKnowledgeId;
-  document.getElementById('form-heading').textContent = 'ナレッジを編集';
 
-  document.getElementById('title-input').value = item.title;
-  
+  // 公開中の記事に下書きがある場合は、下書きの内容から編集を再開する
+  const hasDraft = item.status === 'published' && !!item.draft;
+  const source = hasDraft ? { ...item, ...item.draft } : item;
+  document.getElementById('form-heading').textContent = hasDraft ? 'ナレッジを編集（下書きから再開）' : 'ナレッジを編集';
+  if (hasDraft) {
+    showToast('保存中の下書きを読み込みました。「投稿する」で公開内容に反映されます', 'success');
+  }
+
+  document.getElementById('title-input').value = source.title || '';
+
   showNewCategoryInput(false);
-  populateCategorySelect(item.category);
+  populateCategorySelect(source.category);
 
   const editor = document.getElementById('content-editor');
   editor.innerHTML = '';
   editorFileStore.clear();
   editorFileIdCounter = 0;
-  
-  item.content.forEach(block => {
+
+  (source.content || []).forEach(block => {
   if (block.type === 'text') {
     const lines = block.value.split('\n');
     lines.forEach((line) => {
@@ -1598,16 +1795,16 @@ function editKnowledge() {
     }
   });
 
-  currentFormTags = [...(item.tags || [])];
+  currentFormTags = [...(source.tags || [])];
   renderFormTags();
 
-  currentFormAttributes = [...(item.customAttributes || [])];
+  currentFormAttributes = [...(source.customAttributes || [])];
   renderFormAttributes();
 
   document.getElementById('author-input').value = item.authorName;
   document.getElementById('created-at-input').value = formatDateTime(item.createdAt);
 
-  currentFormPermissions = [...(item.permissions || [])];
+  currentFormPermissions = [...(source.permissions || [])];
   renderPermissionsTable();
 
   showPage('form');
@@ -2979,9 +3176,41 @@ async function saveKnowledge(status) {
   };
   
   try {
+    // 公開中の記事を「下書き保存」した場合は、公開内容を変えずに下書きだけを item.draft に保持する
+    if (status === 'draft' && isEditMode && editingItemId && editingItem && editingItem.status === 'published') {
+      const { id: _id, ...rest } = editingItem;
+      const updated = {
+        ...rest,
+        draft: {
+          title,
+          category,
+          content,
+          tags: currentFormTags,
+          customAttributes: currentFormAttributes,
+          permissions: currentFormPermissions,
+          savedAt: now,
+          savedBy: currentUser.name,
+          savedById: currentUser.id
+        }
+      };
+      await domo.put(
+        `/domo/datastores/v1/collections/${COLLECTIONS.KNOWLEDGE}/documents/${editingItemId}`,
+        { content: updated }
+      );
+      const draftIndex = knowledgeItems.findIndex(i => i.id === editingItemId);
+      if (draftIndex !== -1) knowledgeItems[draftIndex] = { id: editingItemId, ...updated };
+
+      showToast('下書きを保存しました（公開中の記事は変更されていません）', 'success');
+      listView = 'drafts';
+      showPage('list');
+      renderKnowledgeList();
+      return;
+    }
+
     if (isEditMode && editingItemId) {
       const existingItem = knowledgeItems.find(i => i.id === editingItemId);
-      if (existingItem) {
+      // 更新履歴は公開済みの版だけを残す（未公開下書き同士の保存では作らない）
+      if (existingItem && existingItem.status === 'published') {
         const existingHistories = knowledgeHistories.filter(h => h.knowledgeId === editingItemId);
         const version = existingHistories.length + 1;
         
@@ -3015,18 +3244,19 @@ async function saveKnowledge(status) {
         knowledgeItems[index] = { id: editingItemId, ...data };
       }
       
-      showToast('ナレッジを更新しました', 'success');
+      showToast(status === 'published' ? 'ナレッジを更新しました' : '下書きを保存しました', 'success');
     } else {
       const response = await domo.post(`/domo/datastores/v1/collections/${COLLECTIONS.KNOWLEDGE}/documents`, {
         content: data
       });
-      
+
       data.id = response.id;
       knowledgeItems.push(data);
-      
+
       showToast(status === 'published' ? 'ナレッジを投稿しました' : '下書きを保存しました', 'success');
     }
-    
+
+    listView = status === 'draft' ? 'drafts' : 'published';
     showPage('list');
     renderKnowledgeList();
   } catch (error) {

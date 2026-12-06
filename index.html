@@ -291,8 +291,18 @@
     <main>
       <!-- Page 1: Article List Page -->
       <section id="page-list" class="page-section">
+        <!-- List view tabs: published / drafts -->
+        <div class="flex gap-2 mb-4 border-b border-gray-200" role="tablist" aria-label="記事の表示切り替え">
+          <button type="button" id="list-tab-published" role="tab" aria-selected="true" class="list-view-tab px-5 py-2 text-sm font-medium border-b-2 -mb-px border-blue-600 text-blue-700 transition">
+            公開中の記事
+          </button>
+          <button type="button" id="list-tab-drafts" role="tab" aria-selected="false" class="list-view-tab px-5 py-2 text-sm font-medium border-b-2 -mb-px border-transparent text-gray-600 hover:text-gray-900 transition">
+            下書き <span id="draft-count-badge" class="ml-1 inline-block min-w-[1.5rem] px-2 py-0.5 text-xs rounded-full bg-gray-200 text-gray-700">0</span>
+          </button>
+        </div>
+
         <!-- Search and Filters -->
-        <div class="bg-white rounded-lg shadow-sm p-6 mb-6">
+        <div id="list-filters" class="bg-white rounded-lg shadow-sm p-6 mb-6">
           <div class="space-y-4">
             <!-- Search Bar -->
             <div class="relative">
@@ -369,7 +379,7 @@
         </div>
 
         <!-- List toolbar: result count + bulk export -->
-        <div class="flex items-center justify-between mb-3">
+        <div id="list-toolbar" class="flex items-center justify-between mb-3">
           <span class="text-sm text-gray-600">検索結果: <span id="list-result-count" class="font-semibold text-gray-900">0 件</span></span>
           <button type="button" id="bulk-export-json-btn" class="inline-flex items-center gap-1 px-4 py-2 bg-indigo-500 text-white text-sm font-medium rounded-lg hover:bg-indigo-600 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed" aria-label="検索結果の記事をJSON(ZIP)で一括ダウンロード">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
@@ -402,6 +412,29 @@
           </svg>
           <h3 class="text-lg font-medium text-gray-900 mb-2">ナレッジがありません</h3>
           <p class="text-sm text-gray-500">新しいナレッジを投稿してください</p>
+        </div>
+
+        <!-- Draft List -->
+        <div id="draft-list-section" class="hidden">
+          <p class="text-sm text-gray-600 mb-3">自分が下書き保存した記事です。行をクリックすると編集を再開できます。「公開中・下書きあり」の記事は、投稿するまで記事一覧には公開中の内容が表示されます。</p>
+          <div id="draft-list" class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-gray-100 text-gray-700 border-b border-gray-200">
+                <tr>
+                  <th scope="col" class="px-4 py-3 font-semibold min-w-[200px]">タイトル</th>
+                  <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">カテゴリ</th>
+                  <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">状態</th>
+                  <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">下書き保存日時</th>
+                  <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">操作</th>
+                </tr>
+              </thead>
+              <tbody id="draft-list-body" class="divide-y divide-gray-200"></tbody>
+            </table>
+          </div>
+          <div id="draft-empty-state" class="bg-white rounded-lg shadow-sm p-12 text-center hidden">
+            <h3 class="text-lg font-medium text-gray-900 mb-2">下書きはありません</h3>
+            <p class="text-sm text-gray-500">編集画面で「下書き保存」すると、ここに表示されます</p>
+          </div>
         </div>
 
         <!-- Loading State -->
@@ -439,6 +472,12 @@
                 </div>
                 <span id="detail-created-at">2024-01-01</span>
                 <span id="detail-updated-at" class="hidden">更新: 2024-01-01</span>
+              </div>
+              <div id="detail-draft-banner" class="hidden" role="status">
+                <div class="flex flex-wrap items-center gap-3 px-4 py-3 rounded-lg border border-amber-300 bg-amber-50 text-sm text-amber-900">
+                  <span id="detail-draft-banner-text" class="flex-1"></span>
+                  <button type="button" id="detail-draft-edit-btn" class="px-3 py-1 text-xs font-medium rounded bg-amber-500 text-white hover:bg-amber-600 transition">下書きを編集</button>
+                </div>
               </div>
             </div>
             
@@ -984,7 +1023,11 @@
   customAttributes: Array&lt;{key: string, value: string}&gt;,
   authorId: string,
   authorName: string,
-  status: 'published' | 'draft',
+  status: 'published' | 'draft',  // draft = 一度も公開していない下書き記事
+  draft?: {                       // 公開中の記事を編集中の下書き（公開内容とは別に保持）
+    title, category, content, tags, customAttributes, permissions,
+    savedAt: ISO8601, savedBy: string, savedById: string
+  },
   createdAt: ISO8601,
   updatedAt: ISO8601,
   likeCount: number,
@@ -1020,7 +1063,9 @@
                 
                 <h4 class="text-lg font-semibold text-gray-800 mb-2 mt-6">1. 記事一覧 (page-list)</h4>
                 <ul class="list-disc list-inside space-y-1 text-sm text-gray-700 mb-4">
-                  <li>公開済み記事を表形式で表示（タイトル / カテゴリ / 内容のまとめ（本文先頭100文字） / タグ一覧 / 更新日）。行クリックまたは Enter で詳細へ</li>
+                  <li>「公開中の記事」「下書き」タブで表示を切り替え（下書きタブには件数バッジを表示）</li>
+                  <li>公開済み記事を表形式で表示（タイトル / カテゴリ / 内容のまとめ（本文先頭100文字） / タグ一覧 / 更新日）。行クリックまたは Enter で詳細へ。下書きがある記事も公開中の内容で表示</li>
+                  <li>下書きタブ: 自分が保存した下書きを一覧表示（タイトル / カテゴリ / 状態（未公開 / 公開中・下書きあり） / 下書き保存日時 / 操作）。「編集を再開」「下書きを破棄」（公開中の記事は残る）「削除」（未公開の下書き記事を削除）</li>
                   <li>検索結果件数の表示</li>
                   <li>検索結果の記事をJSONで一括ダウンロード（ZIP）: knowledge.json ＋ 記事ID別フォルダに添付ファイル（images/・files/）</li>
                   <li>タグ・カテゴリは名前から算出した色相で色分け（同じ名前は常に同じ色）</li>
@@ -1035,6 +1080,7 @@
                 <h4 class="text-lg font-semibold text-gray-800 mb-2 mt-6">2. 記事詳細 (page-detail)</h4>
                 <ul class="list-disc list-inside space-y-1 text-sm text-gray-700 mb-4">
                   <li>タイトル・カテゴリ・タグ・作成者・作成日時・更新日時表示</li>
+                  <li>未公開の下書きがある場合、編集権限のあるユーザーに案内バナー（保存者・保存日時）と「下書きを編集」ボタンを表示</li>
                   <li>カスタム属性表示</li>
                   <li>コンテンツ表示（テキスト・画像・ファイル・コードブロック混在、挿入した位置に表示）</li>
                   <li>画像: インライン表示</li>
@@ -1068,6 +1114,15 @@
                   <li>作成者（読み取り専用）</li>
                   <li>アクセス権限設定</li>
                   <li>投稿ボタン・下書き保存ボタン・キャンセルボタン</li>
+                  <li>下書き保存の動作:
+                    <ul class="list-disc list-inside ml-6 mt-1 space-y-1">
+                      <li>新規記事・未公開記事: status = 'draft' で保存（記事一覧には表示しない）</li>
+                      <li>公開中の記事: 公開内容は変更せず、item.draft に下書きを保存（記事一覧には公開中の内容を表示し続ける）</li>
+                      <li>下書きがある記事を編集すると、下書きの内容から再開する</li>
+                      <li>「投稿する」で下書きの内容を公開内容に反映し、下書きをクリア</li>
+                      <li>保存後は記事一覧の「下書き」タブを表示</li>
+                    </ul>
+                  </li>
                 </ul>
 
                 <h4 class="text-lg font-semibold text-gray-800 mb-2 mt-6">4. ランキング (page-ranking)</h4>
@@ -1095,7 +1150,7 @@
 
                 <h4 class="text-lg font-semibold text-gray-800 mb-2 mt-6">7. 更新履歴</h4>
                 <ul class="list-disc list-inside space-y-1 text-sm text-gray-700 mb-4">
-                  <li>編集保存時に旧バージョンのスナップショット保存</li>
+                  <li>公開中の記事を編集保存（投稿）した時に旧バージョンのスナップショット保存（下書き保存・未公開記事の保存では作成しない）</li>
                   <li>履歴モーダルでバージョン一覧表示</li>
                   <li>差分モーダルで変更前後を並列比較（コードブロックも比較対象）</li>
                 </ul>
@@ -1563,6 +1618,55 @@
                       <p><span class="font-semibold text-red-700">NG条件:</span> 「サンプルデータの作成」ステップでエラーになる、サンプル記事が登録される</p>
                     </div>
                   </div>
+
+                  <!-- TC-019 -->
+                  <div class="border border-gray-200 rounded-lg overflow-hidden">
+                    <button class="test-case-toggle w-full px-4 py-3 bg-gray-50 hover:bg-gray-100 transition flex justify-between items-center text-left">
+                      <div class="flex items-center gap-3">
+                        <span class="inline-block px-2 py-1 bg-red-100 text-red-800 text-xs font-bold rounded">最高</span>
+                        <span class="font-semibold text-gray-900 text-sm">TC-019: 公開中の記事の下書き保存（一覧から消えない）</span>
+                      </div>
+                      <svg class="w-5 h-5 text-gray-400 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                      </svg>
+                    </button>
+                    <div class="test-case-content hidden px-4 py-4 bg-white text-sm">
+                      <p class="mb-2"><span class="font-semibold">背景:</span> 公開中の記事を下書き保存すると status が draft に上書きされ、記事一覧から表示されなくなるバグがあった</p>
+                      <p class="mb-2"><span class="font-semibold">手順:</span></p>
+                      <ol class="list-decimal list-inside ml-4 mb-2 space-y-1">
+                        <li>公開中の記事の編集画面でタイトル・本文を変更し「下書き保存」</li>
+                        <li>「公開中の記事」タブと詳細ページを確認</li>
+                        <li>「下書き」タブから「編集を再開」し、「投稿する」</li>
+                      </ol>
+                      <p class="mb-2"><span class="font-semibold text-green-700">期待結果:</span> 下書き保存後も記事一覧・詳細には変更前の公開内容が表示され、詳細に下書きの案内バナーが出る。下書きタブに「公開中・下書きあり」で表示され、編集再開時は下書きの内容が読み込まれる。投稿後は変更内容が公開され、下書きタブから消える</p>
+                      <p><span class="font-semibold text-red-700">NG条件:</span> 記事一覧から消える、公開内容が下書きで上書きされる、投稿後も下書きが残る</p>
+                    </div>
+                  </div>
+
+                  <!-- TC-020 -->
+                  <div class="border border-gray-200 rounded-lg overflow-hidden">
+                    <button class="test-case-toggle w-full px-4 py-3 bg-gray-50 hover:bg-gray-100 transition flex justify-between items-center text-left">
+                      <div class="flex items-center gap-3">
+                        <span class="inline-block px-2 py-1 bg-orange-100 text-orange-800 text-xs font-bold rounded">高</span>
+                        <span class="font-semibold text-gray-900 text-sm">TC-020: 下書き一覧（新規下書き・破棄・削除）</span>
+                      </div>
+                      <svg class="w-5 h-5 text-gray-400 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                      </svg>
+                    </button>
+                    <div class="test-case-content hidden px-4 py-4 bg-white text-sm">
+                      <p class="mb-2"><span class="font-semibold">手順:</span></p>
+                      <ol class="list-decimal list-inside ml-4 mb-2 space-y-1">
+                        <li>新規投稿フォームで「下書き保存」</li>
+                        <li>「下書き」タブで件数バッジと「未公開」表示を確認</li>
+                        <li>「公開中・下書きあり」の行で「下書きを破棄」→ 確認ダイアログで実行</li>
+                        <li>「未公開」の行で「削除」→ 確認ダイアログで実行</li>
+                        <li>別ユーザーでログインし、下書きタブを確認</li>
+                      </ol>
+                      <p class="mb-2"><span class="font-semibold text-green-700">期待結果:</span> 新規下書きは公開一覧に出ず下書きタブにのみ表示。破棄後は公開中の記事が残り案内バナーが消える。削除後は記事ごと消える。他ユーザーの下書きは表示されない</p>
+                      <p><span class="font-semibold text-red-700">NG条件:</span> 破棄で公開記事が消える、確認なしで削除される、他ユーザーの下書きが見える</p>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1577,6 +1681,7 @@
                   <li><a href="#manual-search" class="hover:underline">記事を検索・絞り込む</a></li>
                   <li><a href="#manual-post" class="hover:underline">記事を投稿する</a></li>
                   <li><a href="#manual-edit" class="hover:underline">記事を編集する</a></li>
+                  <li><a href="#manual-draft" class="hover:underline">下書きを使う</a></li>
                   <li><a href="#manual-delete" class="hover:underline">記事を削除する</a></li>
                   <li><a href="#manual-like" class="hover:underline">いいね・コメント</a></li>
                   <li><a href="#manual-history" class="hover:underline">更新履歴を確認する</a></li>
@@ -1639,6 +1744,19 @@
                   <li>「投稿する」をクリックして保存</li>
                   <li>保存時に自動的に更新履歴が作成される</li>
                 </ol>
+
+                <h3 id="manual-draft" class="text-xl font-semibold text-gray-900 mb-3 mt-8">下書きを使う</h3>
+                <ol class="list-decimal list-inside space-y-2 text-sm text-gray-700 mb-3">
+                  <li>新規投稿・編集画面で「下書き保存」をクリック</li>
+                  <li>保存後は記事一覧の「下書き」タブが表示される（自分の下書きのみ）</li>
+                  <li>行をクリック、または「編集を再開」で続きから編集</li>
+                  <li>「投稿する」で公開（公開中の記事の場合は下書きの内容で更新）</li>
+                </ol>
+                <ul class="list-disc list-inside space-y-2 text-sm text-gray-700 mb-6">
+                  <li>公開中の記事を下書き保存しても、投稿するまでは記事一覧・詳細に公開中の内容が表示され続ける</li>
+                  <li>下書きがある記事の詳細ページには案内が表示され、「下書きを編集」から再開できる</li>
+                  <li>「下書きを破棄」は下書きのみを破棄（公開中の記事は残る）。未公開記事の「削除」は記事ごと削除され、元に戻せない</li>
+                </ul>
 
                 <h3 id="manual-delete" class="text-xl font-semibold text-gray-900 mb-3 mt-8">記事を削除する</h3>
                 <ol class="list-decimal list-inside space-y-2 text-sm text-gray-700 mb-6">
