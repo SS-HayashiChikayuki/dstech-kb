@@ -1441,8 +1441,8 @@ async function viewKnowledgeDetail(id) {
   item.content.forEach(block => {
     if (block.type === 'text') {
       const p = document.createElement('p');
-      p.textContent = block.value;
-      p.className = 'mb-3 text-gray-700 whitespace-pre-wrap';
+      appendLinkifiedText(p, block.value);
+      p.className = 'mb-3 text-gray-700 whitespace-pre-wrap wrap-long';
       contentEl.appendChild(p);
     } else if (block.type === 'image') {
       const img = document.createElement('img');
@@ -1552,7 +1552,7 @@ function renderComments() {
     const clone = template.content.cloneNode(true);
     clone.querySelector('.comment-author').textContent = comment.authorName;
     clone.querySelector('.comment-date').textContent = formatDateTime(comment.createdAt);
-    clone.querySelector('.comment-body').textContent = comment.body;
+    appendLinkifiedText(clone.querySelector('.comment-body'), comment.body);
 
     if (String(comment.authorId) === String(currentUser.id)) {
       const deleteBtn = clone.querySelector('.comment-delete-btn');
@@ -2744,9 +2744,41 @@ function insertCodeBlockIntoEditor() {
 }
 
 // 詳細画面のコードブロック表示（言語ラベル＋コピーボタン）
+// テキスト中の http(s) URL をリンクに変換して要素に追加する（それ以外はテキストノードとして安全に追加）
+const URL_PATTERN = /https?:\/\/[^\s<>"'「」『』【】（）、。，．　]+/g;
+function appendLinkifiedText(parent, text) {
+  parent.textContent = '';
+  const str = String(text ?? '');
+  let lastIndex = 0;
+  let match;
+  URL_PATTERN.lastIndex = 0;
+  while ((match = URL_PATTERN.exec(str)) !== null) {
+    let url = match[0];
+    // 末尾の句読点や閉じ括弧は URL に含めない
+    const trailing = url.match(/[.,;:!?)\]}>]+$/);
+    if (trailing) url = url.slice(0, -trailing[0].length);
+    if (!url) continue;
+    if (match.index > lastIndex) {
+      parent.appendChild(document.createTextNode(str.slice(lastIndex, match.index)));
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.textContent = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.className = 'text-blue-600 underline hover:text-blue-800 wrap-long';
+    parent.appendChild(a);
+    lastIndex = match.index + url.length;
+  }
+  if (lastIndex < str.length) {
+    parent.appendChild(document.createTextNode(str.slice(lastIndex)));
+  }
+}
+
 function createCodeBlockView(block) {
   const wrapper = document.createElement('div');
-  wrapper.className = 'my-3 rounded-lg overflow-hidden border border-gray-700';
+  // 親の幅を超えないよう max-width を固定し、はみ出した分は pre 内の横スクロールで表示する
+  wrapper.className = 'my-3 rounded-lg overflow-hidden border border-gray-700 w-full max-w-full min-w-0';
 
   const header = document.createElement('div');
   header.className = 'flex items-center justify-between px-3 py-1 bg-gray-700 text-gray-100 text-xs';
@@ -2767,6 +2799,9 @@ function createCodeBlockView(block) {
   pre.className = 'm-0 p-4 bg-gray-900 text-gray-100 text-sm overflow-x-auto';
   pre.style.fontFamily = 'Consolas, "Courier New", Menlo, monospace';
   pre.style.tabSize = '4';
+  pre.style.whiteSpace = 'pre';
+  pre.style.overflowX = 'auto';
+  pre.style.maxWidth = '100%';
   const code = document.createElement('code');
   code.textContent = block.value;
   pre.appendChild(code);
@@ -3473,14 +3508,14 @@ function createDiffSection(label, beforeText, afterText, hasChanged) {
     beforeBox.className = 'p-3 bg-red-50 border border-red-200 rounded-lg';
     beforeBox.innerHTML = `
       <div class="text-xs font-medium text-red-600 mb-1">変更前</div>
-      <div class="text-sm text-gray-700 whitespace-pre-wrap">${escapeHtml(beforeText)}</div>
+      <div class="text-sm text-gray-700 whitespace-pre-wrap wrap-long">${escapeHtml(beforeText)}</div>
     `;
     
     const afterBox = document.createElement('div');
     afterBox.className = 'p-3 bg-green-50 border border-green-200 rounded-lg';
     afterBox.innerHTML = `
       <div class="text-xs font-medium text-green-600 mb-1">変更後</div>
-      <div class="text-sm text-gray-700 whitespace-pre-wrap">${escapeHtml(afterText)}</div>
+      <div class="text-sm text-gray-700 whitespace-pre-wrap wrap-long">${escapeHtml(afterText)}</div>
     `;
     
     grid.appendChild(beforeBox);
@@ -3489,7 +3524,7 @@ function createDiffSection(label, beforeText, afterText, hasChanged) {
   } else {
     const box = document.createElement('div');
     box.className = 'p-3 bg-gray-50 border border-gray-200 rounded-lg';
-    box.innerHTML = `<div class="text-sm text-gray-600 whitespace-pre-wrap">${escapeHtml(beforeText)}</div>`;
+    box.innerHTML = `<div class="text-sm text-gray-600 whitespace-pre-wrap wrap-long">${escapeHtml(beforeText)}</div>`;
     section.appendChild(box);
   }
   

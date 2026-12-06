@@ -136,6 +136,13 @@
     .autocomplete-dropdown {
       box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
     }
+
+    /* 長いURLや英数字の連続を表示枠内で折り返す */
+    .wrap-long {
+      overflow-wrap: anywhere;
+      word-break: normal;
+      min-width: 0;
+    }
   </style>
 </head>
 <body class="min-h-screen">
@@ -490,7 +497,7 @@
             
             <h3 class="text-sm font-semibold text-gray-700 mb-3">詳細</h3>
             
-            <div id="detail-content" class="prose prose-sm max-w-none mb-6">
+            <div id="detail-content" class="prose prose-sm max-w-full min-w-0 mb-6">
               <!-- Full content will be inserted here -->
             </div>
             
@@ -1083,9 +1090,11 @@
                   <li>未公開の下書きがある場合、編集権限のあるユーザーに案内バナー（保存者・保存日時）と「下書きを編集」ボタンを表示</li>
                   <li>カスタム属性表示</li>
                   <li>コンテンツ表示（テキスト・画像・ファイル・コードブロック混在、挿入した位置に表示）</li>
+                  <li>テキスト: 表示枠に収まらない長いURL・英数字の連続は枠内で折り返す（コメント本文・履歴の差分表示も同様）</li>
+                  <li>URLリンク: 本文・コメント中の <code>http://</code> / <code>https://</code> で始まる文字列を自動でリンク化し、新しいタブで開く（末尾の句読点・閉じ括弧はURLに含めない。保存データは変更せず表示時に変換）</li>
                   <li>画像: インライン表示</li>
                   <li>ファイル: 本文中の挿入位置にファイル名付きダウンロードリンクを表示</li>
-                  <li>コードブロック: 言語ラベル付きの等幅表示、「コピー」ボタンでクリップボードへコピー</li>
+                  <li>コードブロック: 言語ラベル付きの等幅表示、「コピー」ボタンでクリップボードへコピー。長い行は折り返さず、コードブロック内のみ横スクロール（表示枠ははみ出さない。PDF出力時は折り返し）</li>
                   <li>添付ファイル・画像一覧セクション（ファイル名 + ダウンロードボタン）</li>
                   <li>添付画像一覧セクション（サムネイルグリッド、ホバーでDLボタン表示）</li>
                   <li>JSON / CSV ダウンロード（ZIP: 本体ファイル ＋ 記事IDフォルダに添付ファイル）</li>
@@ -1667,6 +1676,53 @@
                       <p><span class="font-semibold text-red-700">NG条件:</span> 破棄で公開記事が消える、確認なしで削除される、他ユーザーの下書きが見える</p>
                     </div>
                   </div>
+
+                  <!-- TC-021 -->
+                  <div class="border border-gray-200 rounded-lg overflow-hidden">
+                    <button class="test-case-toggle w-full px-4 py-3 bg-gray-50 hover:bg-gray-100 transition flex justify-between items-center text-left">
+                      <div class="flex items-center gap-3">
+                        <span class="inline-block px-2 py-1 bg-yellow-100 text-yellow-800 text-xs font-bold rounded">中</span>
+                        <span class="font-semibold text-gray-900 text-sm">TC-021: URLのリンク化と長いURLの折り返し</span>
+                      </div>
+                      <svg class="w-5 h-5 text-gray-400 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                      </svg>
+                    </button>
+                    <div class="test-case-content hidden px-4 py-4 bg-white text-sm">
+                      <p class="mb-2"><span class="font-semibold">手順:</span></p>
+                      <ol class="list-decimal list-inside ml-4 mb-2 space-y-1">
+                        <li>本文に「参考：https://example.com/…（%エンコードを含む200文字以上のURL）。」を入力して投稿</li>
+                        <li>詳細画面で表示を確認し、URLをクリック</li>
+                        <li>コメントにURLを含めて投稿し、表示を確認</li>
+                        <li>ブラウザの幅を狭めて表示を確認</li>
+                      </ol>
+                      <p class="mb-2"><span class="font-semibold text-green-700">期待結果:</span> URLがリンク表示され、新しいタブで開く。末尾の「。」はリンクに含まれない。長いURLは表示枠内で折り返され、記事枠をはみ出さない。コメントのURLもリンクになる</p>
+                      <p><span class="font-semibold text-red-700">NG条件:</span> URLが記事枠をはみ出す、リンクにならない、句読点までリンクに含まれる、同じタブで遷移する</p>
+                    </div>
+                  </div>
+
+                  <!-- TC-022 -->
+                  <div class="border border-gray-200 rounded-lg overflow-hidden">
+                    <button class="test-case-toggle w-full px-4 py-3 bg-gray-50 hover:bg-gray-100 transition flex justify-between items-center text-left">
+                      <div class="flex items-center gap-3">
+                        <span class="inline-block px-2 py-1 bg-yellow-100 text-yellow-800 text-xs font-bold rounded">中</span>
+                        <span class="font-semibold text-gray-900 text-sm">TC-022: 長い行を含むコードブロックの横スクロール</span>
+                      </div>
+                      <svg class="w-5 h-5 text-gray-400 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                      </svg>
+                    </button>
+                    <div class="test-case-content hidden px-4 py-4 bg-white text-sm">
+                      <p class="mb-2"><span class="font-semibold">手順:</span></p>
+                      <ol class="list-decimal list-inside ml-4 mb-2 space-y-1">
+                        <li>コードブロックに表示枠より長い1行（300文字程度）を入力して投稿</li>
+                        <li>詳細画面でコードブロックを確認し、横スクロールする</li>
+                        <li>PDF出力を実行して確認</li>
+                      </ol>
+                      <p class="mb-2"><span class="font-semibold text-green-700">期待結果:</span> 長い行は折り返されず、コードブロック内だけに横スクロールバーが表示される。記事枠・画面全体ははみ出さない。PDFでは折り返して全文が出力される</p>
+                      <p><span class="font-semibold text-red-700">NG条件:</span> 記事枠や画面全体が横に広がる、コードが折り返される、PDFでコードが切れる</p>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1705,7 +1761,8 @@
                   <li>詳細ページで内容を確認</li>
                   <li>本文中の添付ファイルリンク、または「添付ファイル・画像」セクションの「ダウンロード」ボタンでダウンロード</li>
                   <li>添付画像は「添付ファイル・画像」または「添付画像」セクションのDLボタンでダウンロード</li>
-                  <li>コードブロックは右上の「コピー」ボタンでクリップボードにコピー</li>
+                  <li>コードブロックは右上の「コピー」ボタンでクリップボードにコピー。長い行はコードブロック内を横スクロールして確認</li>
+                  <li>本文・コメント中のURL（http:// / https://）はリンクになり、クリックすると新しいタブで開く。長いURLは枠内で折り返して表示される</li>
                 </ol>
 
                 <h3 id="manual-search" class="text-xl font-semibold text-gray-900 mb-3 mt-8">記事を検索・絞り込む</h3>
@@ -1948,7 +2005,7 @@
           <span class="comment-author text-sm font-semibold text-gray-900">コメント者</span>
           <span class="comment-date text-xs text-gray-500">2024-01-01 12:00</span>
         </div>
-        <p class="comment-body text-sm text-gray-700 whitespace-pre-wrap">コメント本文</p>
+        <p class="comment-body text-sm text-gray-700 whitespace-pre-wrap wrap-long">コメント本文</p>
         <button class="comment-delete-btn hidden mt-2 text-xs text-red-500 hover:text-red-600 transition">削除</button>
       </div>
     </div>
